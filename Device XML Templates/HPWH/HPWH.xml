@@ -1,0 +1,26 @@
+<HPWH>
+    <DeviceName></DeviceName>
+    <Version>2</Version>
+
+    <Inputs>
+        <CompPwr></CompPwr>             <!-- Rated Compressor Power [kW] -->
+        <ResistPwr></ResistPwr>         <!-- Rated Resistance Element Power [kW] -->
+        <TankVol></TankVol>             <!-- Tank Volume [gal] -->
+        <MaxWaterTemp></MaxWaterTemp>   <!-- Maximum Water Temperature [°F] -->
+        <MinWaterTemp></MinWaterTemp>   <!-- Minimum Water Temperature [°F] -->
+        <COPUEF></COPUEF>               <!-- Rated COP or UEF -->
+        <HeatCap></HeatCap>             <!-- Heating Capacity [BTU/hr] -->
+        <ResponseTime></ResponseTime>   <!-- Response Time [s] -->
+        <CntrlInt></CntrlInt>           <!-- Control Interval [s] -->
+    </Inputs>
+
+    <Schedule></Schedule>               <!-- Can Schedule? (Yes/No) -->
+    <App></App>                         <!-- App Exists? (Yes/No) -->
+    <Wireless></Wireless>               <!-- Wireless Connection? (Yes/No) -->
+    <ToU></ToU>                         <!-- Connect to ToU Data? (Yes/No) -->
+    <Standard></Standard>               <!-- Open Standard? (Yes/No) -->
+    <UCM></UCM>                         <!-- UCM/DCM Ready? (Yes/No) -->
+    <Compliant></Compliant>             <!-- Compliant? (Yes/No) -->
+    <DataCnfrmnt></DataCnfrmnt>         <!-- Data Conformant (0-1) -->
+    <ShiftCnfrmnt></ShiftCnfrmnt>       <!-- Shift Conformant, sigma (0-1) -->
+</HPWH>

@@ -1,0 +1,25 @@
+<ERWH>
+    <DeviceName> </DeviceName>
+
+    <Version>2</Version>
+
+    <Inputs>
+        <HeatElePwr> </HeatElePwr>
+        <TankVol> </TankVol>
+        <MaxCntrlWaterTemp> </MaxCntrlWaterTemp>
+        <MinCntrlWaterTemp> </MinCntrlWaterTemp>
+        <HeatCap> </HeatCap>
+        <RespTime> </RespTime>
+        <CntrlInt> </CntrlInt>
+    </Inputs>
+        <Can_Schedule> </Can_Schedule>
+        <App_Exists> </App_Exists>
+        <Wireless_Connection> </Wireless_Connection>
+        <Conect_to_ToU_data> </Conect_to_ToU_data>
+        <Open_Standard> </Open_Standard>
+        <UCM_DCM_Ready> </UCM_DCM_Ready>
+        <Compliant> </Compliant>
+        <Data_Conformant> </Data_Conformant>
+        <Shift_Conformant> </Shift_Conformant>
+
+</ERWH>

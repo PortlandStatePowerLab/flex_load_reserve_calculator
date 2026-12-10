@@ -14,10 +14,10 @@ Combo/.last_*
 Reserve_*/
 
 # Simulation homes: downloaded by Install.bat from the GitHub Release
-HPWH/
-ERWH/
-HEAT/
-AC/
+/HPWH/
+/ERWH/
+/HEAT/
+/AC/
 
 # Office / Windows temporary files
 ~$*

@@ -1,0 +1,24 @@
+<ERWH>
+    <DeviceName>Rheem Performance Platinum Gladiator DR XE50T12CG45U0</DeviceName>
+    <Version>2</Version>
+
+    <Inputs>
+        <HeatElePwr>4.5</HeatElePwr>                  <!-- Heating Element Power [kW] - spec sheet: 4500 W elements, non-simultaneous -->
+        <TankVol>45</TankVol>                         <!-- Tank Volume [gal] - rated capacity (50 gal nominal) -->
+        <MaxCntrlWaterTemp>140</MaxCntrlWaterTemp>    <!-- Maximum Controllable Water Temperature [F] - assumed load-up limit -->
+        <MinCntrlWaterTemp>90</MinCntrlWaterTemp>     <!-- Minimum Controllable Water Temperature [F] - assumed shed limit -->
+        <HeatCap>15355</HeatCap>                      <!-- Heating Capacity [BTU/hr] - 4.5 kW x 3,412 -->
+        <ResponseTime>30</ResponseTime>               <!-- Response Time [s] - assumed -->
+        <CntrlInt>120</CntrlInt>                      <!-- Control Interval [s] - assumed -->
+    </Inputs>
+
+    <Schedule>Yes</Schedule>
+    <App>Yes</App>
+    <Wireless>Yes</Wireless>
+    <ToU>Yes</ToU>
+    <Standard>Yes</Standard>
+    <UCM>Yes</UCM>
+    <Compliant>Yes</Compliant>
+    <DataCnfrmnt>0.5</DataCnfrmnt>
+    <ShiftCnfrmnt>0.5</ShiftCnfrmnt>
+</ERWH>

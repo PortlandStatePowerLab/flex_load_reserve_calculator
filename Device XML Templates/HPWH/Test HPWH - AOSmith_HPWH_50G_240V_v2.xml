@@ -1,0 +1,27 @@
+<HPWH>
+    <DeviceName>AO Smith HP50G240V</DeviceName>
+    <Version>2</Version>
+
+    <Inputs>
+        <CompPwr>0.45</CompPwr>
+        <ResistPwr>4.5</ResistPwr>
+        <TankVol>46</TankVol>
+        <MaxWaterTemp>150</MaxWaterTemp>
+        <MinWaterTemp>95</MinWaterTemp>
+        <COPUEF>3.45</COPUEF>
+        <HeatCap>2.0</HeatCap>
+        <ResponseTime>30</ResponseTime>
+        <CntrlInt>120</CntrlInt>
+    </Inputs>
+
+    <Schedule>Yes</Schedule>
+    <App>Yes</App>
+    <Wireless>Yes</Wireless>
+    <ToU>Yes</ToU>
+    <Standard>Yes</Standard>
+    <UCM>Yes</UCM>
+    <Compliant>Yes</Compliant>
+    <DataCnfrmnt>0.5</DataCnfrmnt>
+    <ShiftCnfrmnt>0.5</ShiftCnfrmnt>
+
+</HPWH>
