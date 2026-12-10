@@ -19,6 +19,14 @@ Start-Transcript -Path (Join-Path $Root "install.log") -Force | Out-Null
 
 function Step($text) { Write-Host ""; Write-Host "==> $text" -ForegroundColor Cyan }
 
+function Show-Popup($text, $icon) {
+    # Message box at the end of setup, so users do not have to read the console window.
+    try {
+        Add-Type -AssemblyName PresentationFramework
+        [System.Windows.MessageBox]::Show($text, "FL Reserve Calculator - Setup", "OK", $icon) | Out-Null
+    } catch { }   # no pop-up possible (e.g. remote session): the console text is enough
+}
+
 function Get-PyVersion($exe) {
     if (-not (Test-Path $exe)) { return $null }
     try { return ((& $exe --version) 2>&1).ToString().Trim().Split(" ")[1] } catch { return $null }
@@ -77,11 +85,8 @@ try {
     Write-Host ""
     Write-Host "Setup complete." -ForegroundColor Green
     Write-Host "Open 'FL Reserve Calculator.xlsm', click 'Enable Content' if Excel asks, and start with 'Type of Flex Load'."
-
-    Add-Type -AssemblyName PresentationFramework
-    [System.Windows.MessageBox]::Show(
-        "Setup completed successfully.`n`nOpen 'FL Reserve Calculator.xlsm' and click 'Enable Content' if Excel asks.",
-        "FL Reserve Calculator", "OK", "Information") | Out-Null
+    Show-Popup ("Setup completed successfully.`n`n" +
+                "Open 'FL Reserve Calculator.xlsm' in this folder and click 'Enable Content' if Excel asks.") "Information"
 }
 catch {
     Write-Host ""
@@ -89,6 +94,9 @@ catch {
     Write-Host "Nothing is lost - fix the problem and run Install.bat again. Details are in install.log."
     Write-Host "No internet, or Python blocked by your IT? Install Python $PyVersion from $PyUrl and run Install.bat again."
     Stop-Transcript | Out-Null
+    Show-Popup ("Setup did not finish:`n`n$($_.Exception.Message)`n`n" +
+                "Nothing is lost - fix the problem and run Install.bat again.`n" +
+                "Details are in install.log in this folder.") "Error"
     exit 1
 }
 Stop-Transcript | Out-Null
