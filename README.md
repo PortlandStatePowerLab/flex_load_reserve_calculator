@@ -14,10 +14,12 @@ the response to the population you enter.
 
 - Windows 10 or 11
 - Microsoft Excel (desktop) with macros allowed
+- **[Python 3.12.10](https://www.python.org/downloads/release/python-31210/)** (Windows installer, 64-bit), installed before setup.
+  On managed PCs this may need approval from your IT support.
 - Internet connection for the first setup
 - About 7 GB of free disk space (simulation homes + Python packages)
 
-No Python or OCHRE installation is needed beforehand - the installer handles it.
+OCHRE and all other Python packages are installed automatically by `Install.bat` - no manual setup needed.
 
 ---
 
@@ -26,8 +28,9 @@ No Python or OCHRE installation is needed beforehand - the installer handles it.
 1. **Download** this repository: green **Code** button -> **Download ZIP**, then unzip it to a folder of your choice
    (or `git clone` it).
 2. **Double-click `Install.bat`** in that folder.
-   It installs Python 3.12.10 for your user if it is missing (no admin rights), creates a `.venv` with OCHRE and the
-   required packages, and downloads the simulation homes. First run: about 10-20 minutes. A pop-up tells you when it is done.
+   A progress window checks for Python 3.12.10, creates a `.venv` with OCHRE and the required packages, and downloads
+   the simulation homes. First run: about 10-20 minutes. A pop-up tells you when it is done.
+   If Python 3.12.10 is missing, setup stops and offers to open the download page; install it and run `Install.bat` again.
 3. **Open `FL Reserve Calculator.xlsm`** and click **Enable Content** if Excel asks.
 
 ---
@@ -67,7 +70,7 @@ The simulation homes (about 360 MB download) are published as a GitHub Release (
 |---|---|
 | "Windows protected your PC" when starting `Install.bat` | Click **More info -> Run anyway** (shown for files downloaded from the internet). |
 | Excel says macros are blocked | Run `Install.bat` again (it unblocks the files), or right-click the workbook -> **Properties** -> tick **Unblock**. |
-| Setup stops while installing Python (company PC) | Ask IT to install [Python 3.12.10 (64-bit)](https://www.python.org/downloads/release/python-31210/) for your user, then run `Install.bat` again. |
+| "Python 3.12.10 is required but was not found" | Install [Python 3.12.10 (64-bit)](https://www.python.org/downloads/release/python-31210/) (on a company PC, ask IT), then run `Install.bat` again. Other Python versions do not work with this version of the tool. |
 | Setup stops during a download | Check the internet connection and run `Install.bat` again - finished steps are skipped. |
 | Anything else | See `install.log` in the tool folder, or the Monitor window's **Show output** after a run. |
 
@@ -85,4 +88,3 @@ Building simulations use OCHRE, developed at the National Renewable Energy Labor
 - Othman Murad - reserve calculator (this repository)
 - Alex Wardwell - [alex_neea_flex_load_26](https://github.com/PortlandStatePowerLab/alex_neea_flex_load_26)
 - Thomas Metzler - [thomas_neea_flex_load_26](https://github.com/PortlandStatePowerLab/thomas_neea_flex_load_26)
-
