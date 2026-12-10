@@ -78,3 +78,11 @@ The simulation homes (about 360 MB download) are published as a GitHub Release (
 Developed by the Portland State University Power Engineering Lab with funding from the Northwest Energy Efficiency Alliance (NEEA).
 Building simulations use OCHRE, developed at the National Renewable Energy Laboratory (NREL).
 
+---
+
+## Contributors
+
+- Othman Murad - reserve calculator (this repository)
+- Alex Wardwell - [alex_neea_flex_load_26](https://github.com/PortlandStatePowerLab/alex_neea_flex_load_26)
+- Thomas Metzler - [thomas_neea_flex_load_26](https://github.com/PortlandStatePowerLab/thomas_neea_flex_load_26)
+
