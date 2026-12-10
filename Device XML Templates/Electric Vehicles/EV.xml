@@ -1,0 +1,23 @@
+<EV>
+    <DeviceName></DeviceName>
+    <Version>2</Version>
+
+    <Inputs>
+        <ChargePwr></ChargePwr>         <!-- Rated Charging Power [kW] -->
+        <BattCap></BattCap>             <!-- Maximum Battery Capacity [kWh] -->
+        <BattFlex></BattFlex>           <!-- Usable Battery Flexibility [%] -->
+        <ChargeEffic></ChargeEffic>     <!-- Charging Efficiency [%] -->
+        <ResponseTime></ResponseTime>   <!-- Response Time [s] -->
+        <CntrlInt></CntrlInt>           <!-- Control Interval [s] -->
+    </Inputs>
+
+    <Schedule></Schedule>               <!-- Can Schedule? (Yes/No) -->
+    <App></App>                         <!-- App Exists? (Yes/No) -->
+    <Wireless></Wireless>               <!-- Wireless Connection? (Yes/No) -->
+    <ToU></ToU>                         <!-- Connect to ToU Data? (Yes/No) -->
+    <Standard></Standard>               <!-- Open Standard? (Yes/No) -->
+    <UCM></UCM>                         <!-- UCM/DCM Ready? (Yes/No) -->
+    <Compliant></Compliant>             <!-- Compliant? (Yes/No) -->
+    <DataCnfrmnt></DataCnfrmnt>         <!-- Data Conformant (0-1) -->
+    <ShiftCnfrmnt></ShiftCnfrmnt>       <!-- Shift Conformant, sigma (0-1) -->
+</EV>

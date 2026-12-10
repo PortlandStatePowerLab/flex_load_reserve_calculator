@@ -1,0 +1,25 @@
+<HVAC>
+    <DeviceName></DeviceName>
+    <Version>2</Version>
+
+    <Inputs>
+        <ElectPwr></ElectPwr>             <!-- Rated Electrical Power [kW] -->
+        <HeatCap></HeatCap>               <!-- Heating Capacity [BTU/hr] -->
+        <CoolCap></CoolCap>               <!-- Cooling Capacity [BTU/hr] -->
+        <MinMod></MinMod>                 <!-- Minimum Modulation [%] -->
+        <MaxIndoorTemp></MaxIndoorTemp>   <!-- Maximum Indoor Temperature [°F] -->
+        <MinIndoorTemp></MinIndoorTemp>   <!-- Minimum Indoor Temperature [°F] -->
+        <ResponseTime></ResponseTime>     <!-- Response Time [s] -->
+        <CntrlInt></CntrlInt>             <!-- Control Interval [s] -->
+    </Inputs>
+
+    <Schedule></Schedule>                 <!-- Can Schedule? (Yes/No) -->
+    <App></App>                           <!-- App Exists? (Yes/No) -->
+    <Wireless></Wireless>                 <!-- Wireless Connection? (Yes/No) -->
+    <ToU></ToU>                           <!-- Connect to ToU Data? (Yes/No) -->
+    <Standard></Standard>                 <!-- Open Standard? (Yes/No) -->
+    <UCM></UCM>                           <!-- UCM/DCM Ready? (Yes/No) -->
+    <Compliant></Compliant>               <!-- Compliant? (Yes/No) -->
+    <DataCnfrmnt></DataCnfrmnt>           <!-- Data Conformant (0-1) -->
+    <ShiftCnfrmnt></ShiftCnfrmnt>         <!-- Shift Conformant, sigma (0-1) -->
+</HVAC>

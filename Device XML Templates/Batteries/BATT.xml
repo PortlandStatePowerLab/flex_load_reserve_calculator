@@ -1,0 +1,23 @@
+<BATT>
+    <DeviceName></DeviceName>
+    <Version>2</Version>
+
+    <Inputs>
+        <RatedPwr></RatedPwr>                 <!-- Rated Power [kW] -->
+        <UsableEnergyCap></UsableEnergyCap>   <!-- Usable Energy Capacity [kWh] -->
+        <SoCOpRng></SoCOpRng>                 <!-- State of Charge Operating Range [%] -->
+        <MaxRespTime></MaxRespTime>           <!-- Maximum Response Time [s] -->
+        <RecoveryRate></RecoveryRate>         <!-- Recharge/Recovery Rate [kW] -->
+        <CommInt></CommInt>                   <!-- Communication/Dispatch Interval [s] -->
+    </Inputs>
+
+    <Schedule></Schedule>                     <!-- Can Schedule? (Yes/No) -->
+    <App></App>                               <!-- App Exists? (Yes/No) -->
+    <Wireless></Wireless>                     <!-- Wireless Connection? (Yes/No) -->
+    <ToU></ToU>                               <!-- Connect to ToU Data? (Yes/No) -->
+    <Standard></Standard>                     <!-- Open Standard? (Yes/No) -->
+    <UCM></UCM>                               <!-- UCM/DCM Ready? (Yes/No) -->
+    <Compliant></Compliant>                   <!-- Compliant? (Yes/No) -->
+    <DataCnfrmnt></DataCnfrmnt>               <!-- Data Conformant (0-1) -->
+    <ShiftCnfrmnt></ShiftCnfrmnt>             <!-- Shift Conformant, sigma (0-1) -->
+</BATT>

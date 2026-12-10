@@ -1,0 +1,23 @@
+<Dryer>
+    <DeviceName>Whirlpool WED8620H 7.4 cu ft electric dryer</DeviceName>
+    <Version>2</Version>
+
+    <Inputs>
+        <RatedPwr>5.4</RatedPwr>           <!-- Rated Power [kW] - spec sheet: 5400 W, 240 V -->
+        <CycleEnergy>2.15</CycleEnergy>    <!-- Cycle Energy [kWh] - 8.45 lb DOE test load / CEF 3.93 -->
+        <TypCycDur>74</TypCycDur>          <!-- Typical Cycle Duration [min] - ENERGY STAR test cycle time -->
+        <MaxDefTime>30</MaxDefTime>        <!-- Maximum Deferral Time [min] - assumed -->
+        <ResponseTime>30</ResponseTime>    <!-- Response Time [s] - assumed -->
+        <CntrlInt>120</CntrlInt>           <!-- Control Interval [s] - assumed -->
+    </Inputs>
+
+    <Schedule>No</Schedule>
+    <App>No</App>
+    <Wireless>No</Wireless>
+    <ToU>No</ToU>
+    <Standard>No</Standard>
+    <UCM>No</UCM>
+    <Compliant>No</Compliant>
+    <DataCnfrmnt>0.5</DataCnfrmnt>
+    <ShiftCnfrmnt>0.5</ShiftCnfrmnt>
+</Dryer>

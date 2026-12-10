@@ -1,0 +1,25 @@
+<HVAC>
+    <DeviceName>Mitsubishi P-Series H2i PVA-A36AA7 / PUZ-HA36NHA5 (3 ton ducted)</DeviceName>
+    <Version>2</Version>
+
+    <Inputs>
+        <ElectPwr>3.04</ElectPwr>            <!-- Rated Electrical Power [kW] - rated heating input at 47F -->
+        <HeatCap>38000</HeatCap>             <!-- Heating Capacity [BTU/hr] - rated at 47F -->
+        <CoolCap>33000</CoolCap>             <!-- Cooling Capacity [BTU/hr] - rated -->
+        <MinMod>45</MinMod>                  <!-- Minimum Modulation [%] - 18,000 min / 40,000 max BTU/hr (heating) -->
+        <MaxIndoorTemp>85</MaxIndoorTemp>    <!-- Maximum Indoor Temperature [F] - project safety limit (cooling) -->
+        <MinIndoorTemp>55</MinIndoorTemp>    <!-- Minimum Indoor Temperature [F] - project safety limit (heating) -->
+        <ResponseTime>30</ResponseTime>      <!-- Response Time [s] - assumed -->
+        <CntrlInt>120</CntrlInt>             <!-- Control Interval [s] - assumed -->
+    </Inputs>
+
+    <Schedule>Yes</Schedule>
+    <App>Yes</App>
+    <Wireless>Yes</Wireless>
+    <ToU>No</ToU>
+    <Standard>No</Standard>
+    <UCM>No</UCM>
+    <Compliant>No</Compliant>
+    <DataCnfrmnt>0.5</DataCnfrmnt>
+    <ShiftCnfrmnt>0.5</ShiftCnfrmnt>
+</HVAC>

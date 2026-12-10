@@ -1,0 +1,23 @@
+<EV>
+    <DeviceName>ChargePoint Home Flex (48 A) + 2023 Chevrolet Bolt EV</DeviceName>
+    <Version>2</Version>
+
+    <Inputs>
+        <ChargePwr>11.5</ChargePwr>        <!-- Rated Charging Power [kW] - Home Flex at 48 A; Bolt on-board charger 11.5 kW -->
+        <BattCap>65</BattCap>              <!-- Maximum Battery Capacity [kWh] - 2023 Bolt EV -->
+        <BattFlex>80</BattFlex>            <!-- Usable Battery Flexibility [%] - assumed (DEC load-up charges up to this SOC) -->
+        <ChargeEffic>90</ChargeEffic>      <!-- Charging Efficiency [%] - assumed typical Level 2 -->
+        <ResponseTime>30</ResponseTime>    <!-- Response Time [s] - assumed -->
+        <CntrlInt>120</CntrlInt>           <!-- Control Interval [s] - assumed -->
+    </Inputs>
+
+    <Schedule>Yes</Schedule>
+    <App>Yes</App>
+    <Wireless>Yes</Wireless>
+    <ToU>Yes</ToU>
+    <Standard>No</Standard>
+    <UCM>No</UCM>
+    <Compliant>No</Compliant>
+    <DataCnfrmnt>0.5</DataCnfrmnt>
+    <ShiftCnfrmnt>0.5</ShiftCnfrmnt>
+</EV>

@@ -1,0 +1,23 @@
+<BATT>
+    <DeviceName>Tesla Powerwall 2 (AC)</DeviceName>
+    <Version>2</Version>
+
+    <Inputs>
+        <RatedPwr>5</RatedPwr>                     <!-- Rated Power [kW] - 5 kW continuous, charge and discharge -->
+        <UsableEnergyCap>13.5</UsableEnergyCap>    <!-- Usable Energy Capacity [kWh] -->
+        <SoCOpRng>20-100</SoCOpRng>                <!-- State of Charge Operating Range [%] - assumed 20% backup reserve -->
+        <MaxRespTime>1</MaxRespTime>               <!-- Maximum Response Time [s] - assumed -->
+        <RecoveryRate>5</RecoveryRate>             <!-- Recharge/Recovery Rate [kW] - max continuous charge -->
+        <CommInt>60</CommInt>                      <!-- Communication/Dispatch Interval [s] - assumed -->
+    </Inputs>
+
+    <Schedule>Yes</Schedule>
+    <App>Yes</App>
+    <Wireless>Yes</Wireless>
+    <ToU>Yes</ToU>
+    <Standard>No</Standard>
+    <UCM>No</UCM>
+    <Compliant>No</Compliant>
+    <DataCnfrmnt>0.5</DataCnfrmnt>
+    <ShiftCnfrmnt>0.5</ShiftCnfrmnt>
+</BATT>
