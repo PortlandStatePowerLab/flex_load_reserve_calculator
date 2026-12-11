@@ -239,7 +239,7 @@ def ochre_env(inputs, results_root, test_name, direction):
         "OCHRE_FILENAME": test_name,
         "PYTHONUNBUFFERED": "1",
     })
-    #env["OCHRE_N_HOMES"] = "6"  # TEST ONLY - delete after testing
+    env["OCHRE_N_HOMES"] = "50"  # TEST ONLY - delete after testing
     return env
 
 
