@@ -1,4 +1,29 @@
-# -*- coding: utf-8 -*-
+#==============================================================================
+#  Flex Load II: FL Reserve Calculator
+#  Author:  Othman Murad, Portland State University (PSU Power Lab)
+#  Advisor: Dr. Robert B. Bass
+#
+#  Acknowledgments
+#  ---------------
+#  This work was funded and supported by the Northwest Energy Efficiency
+#  Alliance (NEEA) as part of the Flex Load II project.
+#
+#  Simulations use OCHRE (Object-oriented Controllable High-resolution
+#  Residential Energy model), developed by the National Renewable Energy
+#  Laboratory (NREL).
+#
+#  Code development and contributions:
+#    - Dana P. and Jeff Dinsmore: Developed the original OCHRE simulation
+#                      scripts this code builds on.
+#    - Thomas Metzler: Developed the simulation code for the individual load
+#                      types and integrated them into the combined (combo) code.
+#    - Alex Wardwell:  Extended the code to Regulation Service.
+#    - Othman Murad:   Developed the Reserve Service code: the reserve
+#                      dispatcher, per-load DEC/INC control rules, the Excel
+#                      link, and the TFP/FLC/FLI calculations.
+#
+#  Last updated: December 2026
+#==============================================================================
 """
 Results for Combo_B2_gen_inc.py: fleet plots (total and per load), per-unit metrics (delta_P at response,
 response time, time in SHED), capacity factor, and one summary text file.
@@ -11,6 +36,8 @@ import os
 import json
 import numpy as np
 import pandas as pd
+import matplotlib
+matplotlib.use("Agg")  # plots are only saved to files; the Tk backend can freeze in plt.close()
 import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 from run_context import load_filename

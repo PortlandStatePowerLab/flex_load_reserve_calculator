@@ -1,3 +1,21 @@
+# =============================================================================
+#  Flex Load II: FL Reserve Calculator Setup and Installation
+#  Author:  Othman, Portland State University (PSU Power Lab)
+#  Advisor: Dr. Robert B. Bass
+#
+#  Acknowledgments
+#  ---------------
+#  This work was funded and supported by the Northwest Energy Efficiency
+#  Alliance (NEEA) as part of the Flex Load II project.
+#
+#  Code development and contributions:
+#    - Alex Wardwell: Developed the original setup and installation workflow
+#                     for deploying the calculator tool from GitHub.
+#    - Othman:        Adapted and extended the setup for the Reserve Service
+#                     calculator.
+##
+#  Last updated: December 2026
+# =============================================================================
 """FL Reserve Calculator: Excel -> OCHRE (Combo v2 scripts) -> Excel.
 
 Started by the workbook's Run OCHRE button:
@@ -9,7 +27,7 @@ Same structure as the regulation calculator's main.py:
   3. Ask for a results folder; a timestamped subfolder is created inside it.
   4. Read the Calculator inputs through the named ranges (incl. the DEC/INC level -> OCHRE_LEVEL).
   5. Run Combo B1 -> C1 (DEC) and/or B2 -> C2 (INC), as chosen by ReserveOption.
-  6. Write <test>_results.json values to the Out_* names and insert the plots.
+  6. Write <test>_results.json values to the Out_* names and show the per-unit plots (Calculator R2 / R27).
 
 Progress lines for the monitor:
   OCHRE_OVERALL|<percent>|<stage>   moves the overall bar and sets the status text
@@ -62,8 +80,10 @@ OUTPUTS = {
     "Out_FLC": "flc_mw",
     "Out_FLI": "fli_pct",
 }
-PLOT_ANCHOR_NAME = "Out_PlotAnchor"
-PLOT_WIDTH = 480
+# Per-unit power and delta-P plot shown on the Calculator sheet after a run
+PLOT_SHEET = "Calculator"
+PLOT_CELLS = {"DEC": "R2", "INC": "R27"}   # top-left corner of each plot
+PLOT_BOX_IN = (9.0, 5.0)                   # (width, height) in inches; the plot fits inside, keeping its shape
 
 
 def overall(percent, stage):
@@ -254,38 +274,62 @@ def set_status(wb, text):
     print(f"Status: {text}", flush=True)
 
 
-def write_outputs(wb, results, skipped):
+def write_outputs(wb, results, skipped, target_mw):
     def write():
         for direction in ("DEC", "INC"):
             excel = results.get(direction, {}).get("excel", {})
             for name, key in OUTPUTS.items():
+               #value = "N/A" if direction in skipped else excel.get(key)
                 value = "N/A" if direction in skipped else excel.get(key)
+                if name == "Out_DeliveryRatio" and value != "N/A" and excel.get("flc_mw") is not None:
+                    value = excel["flc_mw"] / target_mw   # delivery ratio = FLC / requested reserve
                 rng(wb, f"{name}_{direction}").value = value
     write_with_retry(write)
 
 
-def insert_plots(wb, results):
-    names = [n.name for n in wb.names]
-    if PLOT_ANCHOR_NAME not in names:
-        print(f"No {PLOT_ANCHOR_NAME} name in the workbook; plots are only saved in the results folder.")
-        return
-    anchor = rng(wb, PLOT_ANCHOR_NAME)
-    sheet = anchor.sheet
-    top = anchor.top
-    for direction in ("DEC", "INC"):
-        name = f"OCHRE_Reserve_Plot_{direction}"
-        path = results.get(direction, {}).get("fleet_plot")
+def find_unit_plot(results_root, test_name, result):
+    """The per-unit power and delta-P plot written by C1/C2 for one direction (None if missing)."""
+    path = result.get("unit_plot")
+    if path and Path(path).is_file():
+        return path
+    hits = sorted((Path(results_root) / test_name).glob("*per_unit_plot_avg.png"))
+    return str(hits[0]) if hits else None
+
+
+def plot_size(path):
+    """Width and height in points that fit PLOT_BOX_IN without stretching the image."""
+    from PIL import Image
+    with Image.open(path) as img:
+        w_px, h_px = img.size
+    box_w, box_h = PLOT_BOX_IN[0] * 72, PLOT_BOX_IN[1] * 72
+    scale = min(box_w / w_px, box_h / h_px)
+    return w_px * scale, h_px * scale
+
+
+def insert_plots(wb, results, results_root, short):
+    """Show each direction's per-unit plot on the Calculator sheet (DEC at R2, INC at R27)."""
+    sheet = wb.sheets[PLOT_SHEET]
+    for direction, cell_address in PLOT_CELLS.items():
+        name = f"OCHRE_Plot_{direction}"
+        path = None
+        if direction in results:
+            path = find_unit_plot(results_root, f"{short}_{direction}", results[direction])
 
         def place():
-            if path and Path(path).is_file():
-                pic = sheet.pictures.add(path, name=name, update=True, width=PLOT_WIDTH)
-                pic.left, pic.top = anchor.left, top
-                return pic.top + pic.height + 10
             if name in [p.name for p in sheet.pictures]:
-                sheet.pictures[name].delete()
-            return top
-
-        top = write_with_retry(place)
+                sheet.pictures[name].delete()          # remove the previous run's plot
+            if path:
+                cell = sheet.range(cell_address)
+                width, height = plot_size(path)
+                sheet.pictures.add(path, name=name, left=cell.left, top=cell.top, width=width, height=height)
+                outline = sheet.shapes[name].api.Line     # 1 pt black border around the plot
+                outline.Visible = True
+                outline.ForeColor.RGB = 0                 # black
+                outline.Weight = 1                        # points
+                
+        write_with_retry(place)
+        if direction in results and not path:
+            print(f"{direction}: per-unit plot not found in the results folder; nothing placed at {cell_address}.")
 
 
 #########################################
@@ -307,6 +351,7 @@ def simulate(wb, results_parent):
     print(f"Reserve: {levels_text}, target {inputs['target_mw']:g} MW, "
           f"{inputs['season']} {inputs['day_type']} {inputs['start']} for {inputs['duration_hr'] * 60:g} min")
     print(f"Results folder: {results_root}", flush=True)
+    print(f"OCHRE_PLAN|{','.join(inputs['directions'])}", flush=True)
 
     skipped = {"DEC", "INC"} - set(inputs["directions"])
     share = 96 / len(inputs["directions"])
@@ -330,8 +375,8 @@ def simulate(wb, results_parent):
         results[direction] = json.loads(results_file.read_text(encoding="utf-8"))
 
     overall(97, "Writing results to Excel...")
-    write_outputs(wb, results, skipped)
-    insert_plots(wb, results)
+    write_outputs(wb, results, skipped, inputs["target_mw"])
+    insert_plots(wb, results, results_root, inputs["short"])
     set_status(wb, f"Done {datetime.now():%Y-%m-%d %H:%M}")
     print(json.dumps({d: r.get("excel") for d, r in results.items()}, indent=2), flush=True)
 

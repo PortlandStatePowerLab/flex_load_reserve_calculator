@@ -1,3 +1,21 @@
+# =============================================================================
+#  Flex Load II: FL Reserve Calculator Setup and Installation
+#  Author:  Othman, Portland State University (PSU Power Lab)
+#  Advisor: Dr. Robert B. Bass
+#
+#  Acknowledgments
+#  ---------------
+#  This work was funded and supported by the Northwest Energy Efficiency
+#  Alliance (NEEA) as part of the Flex Load II project.
+#
+#  Code development and contributions:
+#    - Alex Wardwell: Developed the original setup and installation workflow
+#                     for deploying the calculator tool from GitHub.
+#    - Othman:        Adapted and extended the setup for the Reserve Service
+#                     calculator.
+##
+#  Last updated: December 2026
+# =============================================================================
 import subprocess
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -10,17 +28,14 @@ import re
 from tkinter.scrolledtext import ScrolledText
 
 
-# Approximate shares of total run time, including gaps for stage transitions.
-OVERALL_PROGRESS_RANGES = {
-    "A3 preparing XML files": (0, 5),
-    "B1 initializing homes": (5, 10),
-    "B1 baseline simulation": (10, 41),
-    "B1 finalizing homes": (41, 45),
-    "B2 initializing homes": (45, 50),
-    "B2 regulation simulation": (50, 86),
-    "B2 finalizing homes": (86, 90),
-    "C1 preparing data tables": (90, 94),
-    "C4 calculating delay and correlation": (96, 99),
+# Reserve calculator: part of each direction's share of the overall bar used by each step.
+# The B scripts print "DEC baseline simulation: 42%|...| 209/498 [Elapsed | ETR]" lines; main.py sends the
+# directions of the run ("OCHRE_PLAN|DEC,INC"), so with both directions DEC fills the first half and INC the second.
+PHASE_RANGES = {
+    "baseline simulation": (0.00, 0.35),
+    "preparing controlled run": (0.35, 0.45),
+    "controlled simulation": (0.45, 0.85),
+    "finalizing homes": (0.85, 0.92),
 }
 
 
@@ -69,6 +84,18 @@ def make_monitor(cmd_list):
     overall_progress = tk.DoubleVar(root)
     overall_text = tk.StringVar(root, value="Overall simulation · 0% · ETR estimating...")
     overall_started = None
+    plan = []  # directions in this run, e.g. ["DEC", "INC"] (sent by main.py)
+
+    def overall_bounds(description):
+        """Overall-bar range (%) for a progress line such as 'DEC baseline simulation'."""
+        direction, _, phase = description.partition(" ")
+        if direction not in plan or phase not in PHASE_RANGES:
+            return None
+        share = 96 / len(plan)
+        base = 1 + plan.index(direction) * share
+        lo, hi = PHASE_RANGES[phase]
+        return base + share * lo, base + share * hi
+
     on_top = tk.BooleanVar(root)
     show_output = tk.BooleanVar(root, value=False)
 
@@ -203,6 +230,11 @@ def make_monitor(cmd_list):
             output_text.see("end")
             output_text.configure(state="disabled")
 
+            if message.startswith("OCHRE_PLAN|"):
+                plan[:] = message.split("|", 1)[1].split(",")
+                overall_started = time.monotonic()  # remaining time counts from here, not while picking a folder
+                continue
+
             if message.startswith("OCHRE_OVERALL|"):
                 if sim_running and not stop_requested:
                     _, percent, stage = message.split("|", 2)
@@ -232,7 +264,7 @@ def make_monitor(cmd_list):
                 if total > 0:
                     fraction = completed / total
                     progress.set(fraction * 100)
-                    bounds = OVERALL_PROGRESS_RANGES.get(description)
+                    bounds = overall_bounds(description)
                     if overall_started is not None and bounds is not None:
                         start, end = bounds
                         set_overall(start + (end - start) * fraction)

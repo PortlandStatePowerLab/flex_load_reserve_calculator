@@ -1,3 +1,21 @@
+# =============================================================================
+#  Flex Load II: FL Reserve Calculator Setup and Installation
+#  Author:  Othman, Portland State University (PSU Power Lab)
+#  Advisor: Dr. Robert B. Bass
+#
+#  Acknowledgments
+#  ---------------
+#  This work was funded and supported by the Northwest Energy Efficiency
+#  Alliance (NEEA) as part of the Flex Load II project.
+#
+#  Code development and contributions:
+#    - Alex Wardwell: Developed the original setup and installation workflow
+#                     for deploying the calculator tool from GitHub.
+#    - Othman:        Adapted and extended the setup for the Reserve Service
+#                     calculator.
+##
+#  Last updated: December 2026
+# =============================================================================
 import sys
 import pathlib
 from tkinter.filedialog import askdirectory

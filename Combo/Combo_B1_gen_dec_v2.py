@@ -1,4 +1,29 @@
-# -*- coding: utf-8 -*-
+#==============================================================================
+#  Flex Load II: FL Reserve Calculator
+#  Author:  Othman Murad, Portland State University (PSU Power Lab)
+#  Advisor: Dr. Robert B. Bass
+#
+#  Acknowledgments
+#  ---------------
+#  This work was funded and supported by the Northwest Energy Efficiency
+#  Alliance (NEEA) as part of the Flex Load II project.
+#
+#  Simulations use OCHRE (Object-oriented Controllable High-resolution
+#  Residential Energy model), developed by the National Renewable Energy
+#  Laboratory (NREL).
+#
+#  Code development and contributions:
+#    - Dana P. and Jeff Dinsmore: Developed the original OCHRE simulation
+#                      scripts this code builds on.
+#    - Thomas Metzler: Developed the simulation code for the individual load
+#                      types and integrated them into the combined (combo) code.
+#    - Alex Wardwell:  Extended the code to Regulation Service.
+#    - Othman Murad:   Developed the Reserve Service code: the reserve
+#                      dispatcher, per-load DEC/INC control rules, the Excel
+#                      link, and the TFP/FLC/FLI calculations.
+#
+#  Last updated: December 2026
+#==============================================================================
 """
 FLC Combo DEC (load-up) test: every home runs all its flexible loads together (water heater, HVAC,
 dryer, EV, battery) in one OCHRE dwelling. The dispatcher picks units from all loads, in DEVICES order, to hold the
@@ -14,6 +39,7 @@ Combo_B1_gen_dec.py is unchanged. Results go to the same Ready_data folders; the
 
 import os
 import re
+import sys
 import json
 import math
 import copy
@@ -27,6 +53,7 @@ from pathlib import Path
 
 import pandas as pd
 import ochre
+from tqdm import tqdm
 from ochre import Dwelling
 from ochre.utils.schedule import ALL_SCHEDULE_NAMES
 from run_context import save_filename, save_input_folder
@@ -713,6 +740,14 @@ _dwelling_lock = threading.Lock()
 # HELPERS
 #########################################
 
+def progress(total, what):
+    """Progress line for the Excel Monitor window ("DEC baseline simulation: 42%|...| 209/498 [Elapsed | ETR]").
+    The Monitor reads these lines to move its bars and estimate the time remaining."""
+    return tqdm(total=total, desc=f"{DIRECTION.upper()} {what}", file=sys.__stderr__, mininterval=1.0, ascii=True,
+                bar_format="{desc}: {percentage:3.0f}%|{bar}| {n_fmt}/{total_fmt} "
+                           "[Elapsed: {elapsed} | ETR: {remaining}]")
+
+
 def find_homes(base_dir):
     """Every folder that has a home.xml and an in.schedules.csv."""
     homes = []
@@ -910,6 +945,7 @@ def run_dispatch(homes, base_kw):
     ramp_complete = False
     next_ramp_idx = resume_idx
     change_prev = 0.0
+    bar = progress(len(sim_times) - resume_idx, "controlled simulation")
 
     def is_pending(n, i):
         """True while a dispatched unit's response may not show in the measured change yet."""
@@ -1022,6 +1058,8 @@ def run_dispatch(homes, base_kw):
         row["Candidates_Available"] = len(candidates)
         log_rows.append(row)
         change_prev = total
+        bar.update(1)
+    bar.close()
 
     # Close any active episode still open when the simulation ends.
     for n in list(active_start):
@@ -1085,13 +1123,15 @@ if __name__ == "__main__":
     rule_failures = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         futures = {pool.submit(run_baseline, h): h for h in homes}
-        for f in concurrent.futures.as_completed(futures):
-            try:
-                baselines[futures[f]], _avail, _fail = f.result()
-                availability_rows.extend(_avail)
-                rule_failures += _fail
-            except Exception as e:
-                print(f"Baseline skipped for {os.path.basename(futures[f])}: {e}")
+        with progress(len(futures), "baseline simulation") as bar:
+            for f in concurrent.futures.as_completed(futures):
+                try:
+                    baselines[futures[f]], _avail, _fail = f.result()
+                    availability_rows.extend(_avail)
+                    rule_failures += _fail
+                except Exception as e:
+                    print(f"Baseline skipped for {os.path.basename(futures[f])}: {e}")
+                bar.update(1)
     print(f"Baseline ready for {len(baselines)} homes.")
     if rule_failures:
         print(f"WARNING: the CF_baseline availability rule failed {rule_failures} times (unit-steps counted as "
@@ -1101,11 +1141,13 @@ if __name__ == "__main__":
     ctrl_homes = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         futures = {pool.submit(run_until_dispatch, h): h for h in homes if h in baselines}
-        for f in concurrent.futures.as_completed(futures):
-            try:
-                ctrl_homes.append(f.result())
-            except Exception as e:
-                print(f"Controlled run failed for {os.path.basename(futures[f])}: {e}")
+        with progress(len(futures), "preparing controlled run") as bar:
+            for f in concurrent.futures.as_completed(futures):
+                try:
+                    ctrl_homes.append(f.result())
+                except Exception as e:
+                    print(f"Controlled run failed for {os.path.basename(futures[f])}: {e}")
+                bar.update(1)
 
     # Baseline power of each unit, by unit name ("home|load").
     base_kw = {}
@@ -1125,15 +1167,17 @@ if __name__ == "__main__":
     all_ctrl, all_base, problems = [], [], []
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         futures = {pool.submit(finalize_home, h, baselines[h["path"]]): h["name"] for h in ctrl_homes}
-        for f in concurrent.futures.as_completed(futures):
-            try:
-                df_ctrl, df_base, problem = f.result()
-                all_ctrl.append(df_ctrl)
-                all_base.append(df_base)
-                if problem:
-                    problems.append(problem)
-            except Exception as e:
-                print(f"Finalize failed for {futures[f]}: {e}")
+        with progress(len(futures), "finalizing homes") as bar:
+            for f in concurrent.futures.as_completed(futures):
+                try:
+                    df_ctrl, df_base, problem = f.result()
+                    all_ctrl.append(df_ctrl)
+                    all_base.append(df_base)
+                    if problem:
+                        problems.append(problem)
+                except Exception as e:
+                    print(f"Finalize failed for {futures[f]}: {e}")
+                bar.update(1)
     if problems:
         print("Controlled and baseline power differ before the event:\n  " + "\n  ".join(problems))
         raise RuntimeError(f"{len(problems)} home(s) failed the before-event check; no results written.")
