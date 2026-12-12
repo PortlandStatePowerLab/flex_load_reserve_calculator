@@ -351,9 +351,6 @@ def plot_day_power(d):
                     interpolate=True, label='Reserve')
     ax.fill_between(b.index, b.values, c.values, where=dp.values < 0, color="#d9534f", alpha=0.25,
                     interpolate=True, label='Rebound / payback')
-    t_pk = b.idxmax()
-    ax.annotate(f'Baseline peak {b.max():.0f} MW', (t_pk, b.max()),
-                (t_pk + pd.Timedelta(hours=1.5), b.max() * 1.05), fontsize=9, arrowprops=dict(arrowstyle='->'))
     ax.set(title=f'24-h {name} Power, Population Scale ({pop_units(d):,.0f} {name}s), Combo ({MODE_SHORT})',
            xlabel='Time', ylabel='Power (MW)', xlim=(day0, day1),
            ylim=(0, max(b.max(), c.max()) * 1.15))
