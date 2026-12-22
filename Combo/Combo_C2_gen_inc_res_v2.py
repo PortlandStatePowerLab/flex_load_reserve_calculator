@@ -488,7 +488,8 @@ lines = [
     f"Loads in dispatch order: {', '.join(DEVICES)}",
     "",
     "--- Timing ---",
-    f"Time to reach target: {t_reach:.1f} min after dispatch" if t_reach is not None
+    f"Time to reach target: {t_reach:.1f} min after dispatch "
+    f"({'within' if 9 <= t_reach <= 11 else 'OUTSIDE'} the 9-11 min ramp window)" if t_reach is not None
     else "Time to reach target: the target was never reached",
     f"Time fleet held at or above target (continuous): {t_hold:.1f} min" if t_hold is not None
     else "Time fleet held at or above target (continuous): n/a",

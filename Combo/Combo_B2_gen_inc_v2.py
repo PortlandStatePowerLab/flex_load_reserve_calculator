@@ -125,9 +125,15 @@ DEVICES = {"Dryer": _on["DRYER"], "EV": _on["EV"], "Battery": _on["BATTERY"], "H
 PENDING_MIN_DEFAULTS = {"WH": 1, "HVAC": 3, "Battery": 1, "EV": 1, "Dryer": 1}
 PENDING_STEPS = {d: max(1, round(float(os.environ.get(f"OCHRE_PENDING_MIN_{d.upper()}", m)) / T_RES))
                  for d, m in PENDING_MIN_DEFAULTS.items()}
-RAMP_BATCH_SIZE = 10 ** 6               # no cap on ramp batches, only the spacing below
-RAMP_BATCH_SPACING_MIN = 1
-MAX_ADMISSIONS_SAFETY_CAP = 20   # max units dispatched per step after the ramp
+# Ramp: the fleet follows a straight line from 0 at dispatch to the target at RAMP_MIN minutes, so the
+# target is reached at about RAMP_MIN (within 9-11 min) without spending more units than the line needs early
+# on. There is no cap on units per step: each step the fleet change is predicted PREDICT_MIN ahead and the
+# units that fill the gap to the line (then to AIM_KW) are dispatched (see run_dispatch).
+RAMP_MIN = 10
+PREDICT_MIN = 10          # the dispatcher predicts the fleet change this far ahead (min)
+PROFILE_MAX_MIN = 60      # longest time after a response kept in each load's learned delivery shape (min)
+PROFILE_PRIOR_UNITS = 1   # the shape starts at 1 (the rule's kW) with the weight of this many units' data
+CTRL_PRIOR_UNITS = 1      # baseline/state models: their starting guess has the weight of this many units' data
 ALLOW_OVERSHOOT_RELEASE = True   # above the band, park some active units
 RELEASE_GROUP_SIZE = 20          # after the event, units go back to idle in groups of this size
 RELEASE_GROUP_SPACING_MIN = 15   # minutes between release groups
@@ -309,6 +315,13 @@ class Load:
     SAVE_COLS = []
     RESPONSE_MIN_S = 0         # response time (s) after a command
     RESPONSE_MAX_S = 0
+    AHEAD_MIN = 0          # >0: the dispatcher gives the rule u["base_ahead"], the unit's baseline kW over the
+                           # next AHEAD_MIN minutes (to choose and size units by what they will deliver)
+    CTRL_MODEL_KW = None  # a number: baseline model - a dispatched unit's change is its learned controlled power
+                          # (by steps since it responded, starting at this kW) minus its own known baseline;
+                          # None: its expected kW x the load's delivery shape learned during the test
+    STATE_MODEL = False  # True: state model - a unit's controlled power k steps ahead is learned from units in the
+                         # same tank state (rule's state_key) and baseline on/off at that step, minus its own baseline
     EXPECTED_KW_PER_UNIT = 0.0  # assumed change per dispatched unit, used to size each batch
     P_RATED_KW = 0.0           # rated power per unit (kW), for CF_baseline; set by each load
 
@@ -327,6 +340,10 @@ class Load:
     def can_park(self, u, t):
         return True
 
+    def park_kw(self, u, delta):
+        """Drop in the fleet change if this active unit is parked now (None: never park it on overshoot)."""
+        return max(delta, 0.0)
+
     def able_in_baseline(self, u, t, base_p):
         """CF_baseline (TFP): could this unit respond right now in the baseline? Default = the dispatch rule."""
         return self.can_start_fresh(u, t, base_p)
@@ -344,6 +361,8 @@ class WaterHeater(Load):
     SAVE_COLS = [POWER, "Hot Water Average Temperature (C)", "Hot Water Outlet Temperature (C)", "Temperature - Indoor (C)"]
     RESPONSE_MIN_S, RESPONSE_MAX_S = WH_RESPONSE_MIN, WH_RESPONSE_MAX
     EXPECTED_KW_PER_UNIT = ERWH_ELEMENT_KW
+    AHEAD_MIN = 30  # a held unit saves only the heating its baseline would do: judge it over the next 30 min
+    STATE_MODEL = True  # each held unit predicted from its own tank state (see state_key and run_dispatch)
     # 12-node electric resistance tank (home.xml gives the element power)
     EQUIPMENT_ARGS = {"Electric Resistance Water Heater": {"Initial Temperature (C)": f_to_c(WH_Tinit),
                                                            "water_nodes": 12,
@@ -356,6 +375,8 @@ class WaterHeater(Load):
         setpoint_f, deadband_f = self.LEVELS[LEVEL]
         self.baseline_ctrl = self.setpoint_ctrl(WH_TbaselineF, WH_TdeadbandF)
         self.level_ctrl = self.setpoint_ctrl(clamp(setpoint_f, WH_MIN_F, WH_MAX_F), deadband_f)  # within Excel limits
+        self.level_on_f = clamp(setpoint_f, WH_MIN_F, WH_MAX_F) - deadband_f  # the level's element turn-on temp
+        self.level_deadband_f = deadband_f
 
     @staticmethod
     def setpoint_ctrl(setpoint_f, deadband_f):
@@ -364,6 +385,16 @@ class WaterHeater(Load):
 
     def get_device(self, dwelling):
         return dwelling.get_equipment_by_end_use("Water Heating")
+
+    MARGIN_BINS_F = (0, 3, 6, 10, 15)  # margin of the coldest thermostat above the level's turn-on temp (F)
+
+    def state_key(self, u):
+        """Tank state for the dispatcher's state model: margin bin of the coldest thermostat above the level's
+        turn-on temperature, and whether an element is heating now."""
+        margin_f = self.coldest_temp(u) * 9 / 5 + 32 - self.level_on_f
+        # "heating" only if it will keep heating under the level: running and still below the level's setpoint
+        heating = self.running(u) and margin_f < self.level_deadband_f
+        return sum(margin_f >= b for b in self.MARGIN_BINS_F), heating
 
     def upper_temp(self, u):
         return u["dev"].model.states[u["dev"].t_upper_idx]
@@ -383,15 +414,27 @@ class WaterHeater(Load):
     def limit_reached(self, u, t):
         return None  # held: leaves only on overshoot or the release after the event
 
+    @staticmethod
+    def ahead_kw(u):
+        """Average baseline power over the next AHEAD_MIN minutes: what holding the unit off removes."""
+        ahead = u.get("base_ahead") or [0.0]
+        return sum(ahead) / len(ahead)
+
+    def expected_kw(self, u, t, base_p):
+        return self.ahead_kw(u)
+
+    def can_park(self, u, t):
+        return False  # a parked unit reheats right away (negative change): held until the release
+
     def can_start_fresh(self, u, t, base_p):
-        # Heating in the baseline now, or idle but about to turn on (dispatching it saves its whole heating cycle).
-        return base_p > ON_KW or self.coldest_temp(u) < f_to_c(WH_TbaselineF - WH_TdeadbandF + WH_PRE_HEAT_MARGIN_F)
+        # Its baseline heats within the next AHEAD_MIN minutes (holding it off saves that heating).
+        return any(p > ON_KW for p in u.get("base_ahead") or [base_p])
 
     def can_recycle(self, u, t, base_p):
         return True  # any parked unit can go back to the level
 
     def priority(self, u, t):
-        return (not self.running(u), -self.upper_temp(u))  # units heating now first, then warmest upper tank
+        return -self.ahead_kw(u)  # most baseline heating saved over the next AHEAD_MIN minutes first
 
     def overshoot_priority(self, u, t):
         return -self.coldest_temp(u)  # warmest first: it stays off under the baseline setpoint when released
@@ -405,6 +448,9 @@ class HeatPumpWaterHeater(Load):
     P_RATED_KW = HPWH_COMP_KW
     SAVE_COLS = WaterHeater.SAVE_COLS
     EXPECTED_KW_PER_UNIT = HPWH_EXPECTED_KW
+    CTRL_MODEL_KW = 0.0  # baseline model: a shed unit's change is its own known baseline minus its learned controlled
+                         # power (0 kW to start: the heat pump stops), so units whose baseline ends soon count less
+    DRIFT_CORRECTION = True  # the dispatcher corrects its prediction by its running one-step error
     # home.xml gives the tank, UEF and element; Excel the compressor power
     EQUIPMENT_ARGS = {"Water Heating": {"Initial Temperature (C)": f_to_c(HPWH_TinitF),
                                         "hp_only_mode": True,
@@ -419,6 +465,7 @@ class HeatPumpWaterHeater(Load):
         setpoint_f, deadband_f = WaterHeater.LEVELS[LEVEL]
         setpoint_f = clamp(setpoint_f, WH_MIN_F, WH_MAX_F)  # within Excel limits
         self.min_temp_c = f_to_c(setpoint_f - deadband_f)
+        self.shed_set_c = f_to_c(setpoint_f)
         self.baseline_ctrl = WaterHeater.setpoint_ctrl(HPWH_TbaselineF, HPWH_TdeadbandF)
         self.shed_ctrl = WaterHeater.setpoint_ctrl(setpoint_f, deadband_f)
         self.recovery_ctrl = {"Water Heating": {"HP Duty Cycle": HPWH_DUTY_CYCLE_RECOVERY, "Load Fraction": 1}}
@@ -437,17 +484,32 @@ class HeatPumpWaterHeater(Load):
     def limit_reached(self, u, t):
         return "min_temp" if self.upper_temp(u) <= self.min_temp_c else None
 
+    def control_temp(self, u):
+        """OCHRE's HPWH thermostat temperature: 3/4 upper node + 1/4 lower node."""
+        s = u["dev"].model.states
+        return 0.75 * s[u["dev"].t_upper_idx] + 0.25 * s[u["dev"].t_lower_idx]
+
+    def stops_on_shed(self, u):
+        """The heat pump turns off under the lowered setpoint only if its thermostat is already at or above it;
+        a colder tank keeps heating and would deliver nothing."""
+        return self.control_temp(u) >= self.shed_set_c + 0.1 or self.upper_temp(u) >= self.shed_set_c + 1
+
     def can_start_fresh(self, u, t, base_p):
-        return base_p > ON_KW  # heating in its baseline right now
+        return base_p > ON_KW and self.stops_on_shed(u)  # heating in its baseline now and stops when shed
 
     def can_recycle(self, u, t, base_p):
-        return True  # any unit in RECOVERY can shed again
+        return self.stops_on_shed(u)  # a unit in RECOVERY can shed again once it is warm enough to stop
 
     def priority(self, u, t):
-        return -self.upper_temp(u)  # warmest upper tank first
+        return -self.control_temp(u)  # warmest tank first
 
     def overshoot_priority(self, u, t):
         return self.upper_temp(u)  # coldest SHED units go to RECOVERY first
+
+    def park_kw(self, u, delta):
+        """Parking forces the heat pump on (RECOVERY): park only units saving power now; the drop is the full
+        heat pump power, not just its saving."""
+        return HPWH_COMP_KW - u["dev"].electric_kw if delta > ON_KW else None
 
 
 class HVAC(Load):
@@ -459,6 +521,8 @@ class HVAC(Load):
     SAVE_COLS = [POWER, "Temperature - Indoor (C)", "Temperature - Outdoor (C)"]
     RESPONSE_MIN_S, RESPONSE_MAX_S = HVAC_RESPONSE_MIN, HVAC_RESPONSE_MAX
     EXPECTED_KW_PER_UNIT = 2.5 if COOLING else 4.0
+    AHEAD_MIN = 10  # held off, a unit saves only while its baseline would run: judge it over the next 10 min
+    DRIFT_CORRECTION = True  # the dispatcher corrects its prediction by its running one-step error
     if COOLING:
         LEVELS = {"GE": (AC_Tcontrol_GEF, AC_Tcontrol_GEdeadbandF),
                   "CP": (AC_Tcontrol_CPF, AC_Tcontrol_CPdeadbandF),
@@ -528,10 +592,18 @@ class HVAC(Load):
         return self.running(u) and self.will_turn_off(u)
 
     def priority(self, u, t):
-        return self.indoor_temp(u) if self.COOLING else -self.indoor_temp(u)  # coolest (AC) / warmest (heat) first
+        """Longest baseline run over the next AHEAD_MIN first (it saves longest), then coolest (AC) / warmest (heat)."""
+        ahead = u.get("base_ahead") or [0.0]
+        on = sum(p > ON_KW for p in ahead) / len(ahead)
+        return -on, (self.indoor_temp(u) if self.COOLING else -self.indoor_temp(u))
+
+    def park_kw(self, u, delta):
+        """Parked = back on the baseline setpoint: park only units saving power now (an off unit whose baseline is
+        off too would just turn on to catch up)."""
+        return delta if delta > ON_KW else None
 
     def overshoot_priority(self, u, t):
-        return -self.priority(u, t)
+        return -self.indoor_temp(u) if self.COOLING else self.indoor_temp(u)  # warmest (AC) / coldest (heat) first
 
 
 class Dryer(Load):
@@ -971,12 +1043,23 @@ def pick(ordered, kw_needed, cap, kw_of):
 
 
 def run_dispatch(homes, base_kw):
-    """Each step: check unit limits, pick units to dispatch or release, then step every home once."""
+    """Each step: check unit limits, pick units to dispatch or release, then step every home once.
+
+    Predictive dispatch: each step the fleet change is predicted PREDICT_MIN ahead from what every dispatched unit
+    is expected to deliver, and candidates are added where they fill the gap to the goal (the ramp line, then
+    AIM_KW) right after they respond, without pushing the prediction above the band later on. A unit's expected
+    delivery is
+      - baseline-model loads (CTRL_MODEL_KW set): its controlled power, learned during the test by steps since it
+        responded (from every dispatched unit of the load still out), minus its own known baseline at that step;
+      - other loads: its expected kW at dispatch x the load's delivery shape by steps since it responded, learned
+        during the test from every dispatched unit of that load (it starts flat at 1: the rule's own kW)."""
     units = {u["name"]: u for h in homes for u in h["units"].values()}
     names = sorted(units)
     sim_times = homes[0]["sim_times"]
     resume_idx = homes[0]["resume_idx"]
     event_end_idx = next((i for i, t in enumerate(sim_times) if t >= event_end), len(sim_times))
+    H = max(1, round(PREDICT_MIN / T_RES))          # prediction horizon (steps)
+    A_MAX = max(1, round(PROFILE_MAX_MIN / T_RES))  # longest age kept in the delivery shape (steps)
 
     def rules(n):
         return units[n]["rules"]
@@ -984,9 +1067,16 @@ def run_dispatch(homes, base_kw):
     def device(n):
         return units[n]["device"]
 
-    def unit_kw(n, t):
-        """Expected change if this unit is dispatched now."""
+    def raw_kw(n, t):
+        """Expected change if this unit is dispatched now (the load's own rule)."""
         return rules(n).expected_kw(units[n], t, base_kw[n].get(t, 0.0))
+
+    def baseline_on_soon(n, i):
+        """True if the unit's baseline turns on within its load's BASELINE_LOOKAHEAD_MIN (water heaters, DEC): it
+        would heat anyway, so dispatching it adds nothing over the baseline."""
+        look = round(getattr(rules(n), "BASELINE_LOOKAHEAD_MIN", 0) / T_RES)
+        return look > 0 and any(base_kw[n].get(sim_times[j], 0.0) > ON_KW
+                                for j in range(i, min(i + look + 1, len(sim_times))))
 
     state = {n: "idle" for n in names}  # "idle" (baseline), "active" (reserve state), or "parked"
     ever_dispatched = {n: False for n in names}
@@ -995,19 +1085,29 @@ def run_dispatch(homes, base_kw):
     release_idx = {}
     release_scheduled = False
     active_start = {}  # start time of each unit's current active episode
-    exp_kw = {}        # expected change of each active unit, set when it is dispatched
+    exp_kw = {}        # rule's expected change of each unit, set when it is dispatched
     respond_idx = {}   # step from which a dispatched unit follows its new command (response time)
     wait_state = {}    # state whose command the unit keeps until then
+    unit_delta = {}    # measured change of each dispatched unit after the last step
     episodes = []
     log_rows = []
-    ramp_complete = False
-    next_ramp_idx = resume_idx
+    # Delivery shape of each load: sum of measured change / sum of expected kW, by steps since the unit responded.
+    shape_num = {d: [0.0] * A_MAX for d in RULES}
+    shape_den = {d: [0.0] * A_MAX for d in RULES}
+    oldest_age = {d: -1 for d in RULES}
+    ctrl_num = {d: [0.0] * A_MAX for d in RULES}  # baseline-model loads: sum of controlled kW, by steps since response
+    ctrl_den = {d: [0] * A_MAX for d in RULES}     # and the number of unit-steps behind it
+    st_num, st_den = {}, {}  # state-model loads: controlled kW / count by (load, state, steps ahead, baseline on)
+    feats = {n: units[n]["rules"].state_key(units[n]) for n in names if units[n]["rules"].STATE_MODEL}
+    hist = {}                # state-model units out now: their recent (step, state) records
+    prior_kw = {d: PROFILE_PRIOR_UNITS * max(RULES[d].EXPECTED_KW_PER_UNIT, 0.1) for d in RULES}
     change_prev = 0.0
+    # loads with DRIFT_CORRECTION: the fleet prediction is shifted by the running per-step error of past one-step
+    # predictions, times the steps ahead
+    # (fades the learned shape has not seen yet)
+    drift = any(getattr(r, "DRIFT_CORRECTION", False) for r in RULES.values())
+    bias = 0.0
     bar = progress(len(sim_times) - resume_idx, "controlled simulation")
-
-    def is_pending(n, i):
-        """True while a dispatched unit's response may not show in the measured change yet."""
-        return i < max(last_dispatch_idx[n] + PENDING_STEPS[device(n)], respond_idx[n] + 1)
 
     def response_steps(n, i):
         """Random response time between the load's RESPONSE_MIN_S and RESPONSE_MAX_S, rounded up to whole steps."""
@@ -1025,13 +1125,20 @@ def run_dispatch(homes, base_kw):
         state[n] = "active"
         last_dispatch_idx[n] = i
         active_start[n] = sim_times[i]
-        exp_kw[n] = unit_kw(n, sim_times[i])
+        exp_kw[n] = raw_kw(n, sim_times[i])
         rules(n).on_start(units[n], sim_times[i])
+        if n in feats:
+            hist[n] = [(i - 1, (feats[n], False))]  # its state before dispatch, under the baseline
 
     def end(n, new_state, t, reason):
         state[n] = new_state
         episodes.append({"Home": units[n]["home"], "Device": device(n), "Command_Time": active_start.pop(n),
                          "End_Time": t, "End_Reason": reason})
+
+    def goal(j):
+        """Change wanted at step j: the ramp line from 0 at dispatch to the target at RAMP_MIN, then AIM_KW."""
+        elapsed = (sim_times[j] - dispatch_t).total_seconds() / 60
+        return TARGET_KW * elapsed / RAMP_MIN if elapsed < RAMP_MIN else AIM_KW
 
     for i in range(resume_idx, len(sim_times)):
         t = sim_times[i]
@@ -1055,38 +1162,112 @@ def run_dispatch(homes, base_kw):
 
         # 3) Candidates: never-dispatched units that qualify right now, plus parked units that can be reused,
         #    ordered by load (DEVICES order) and then by each load's own priority.
-        fresh = [n for n in names if not ever_dispatched[n] and rules(n).can_start_fresh(units[n], t, base_kw[n].get(t, 0.0))]
-        recycled = [n for n in names if state[n] == "parked" and rules(n).can_recycle(units[n], t, base_kw[n].get(t, 0.0))]
+        for n in names:
+            look = round(rules(n).AHEAD_MIN / T_RES)
+            if look > 0:
+                units[n]["base_ahead"] = [base_kw[n].get(sim_times[j], 0.0)
+                                          for j in range(i, min(i + look, len(sim_times)))]
+        fresh = [n for n in names if not ever_dispatched[n] and rules(n).can_start_fresh(units[n], t, base_kw[n].get(t, 0.0))
+                 and not baseline_on_soon(n, i)]
+        recycled = [n for n in names if state[n] == "parked" and rules(n).can_recycle(units[n], t, base_kw[n].get(t, 0.0))
+                    and not baseline_on_soon(n, i)]
         candidates = sorted(fresh + recycled, key=lambda n: (RANK[device(n)], rules(n).priority(units[n], t)))
-
         active = [n for n in names if state[n] == "active"]
-        pending_kw = sum(exp_kw[n] for n in active if is_pending(n, i))
 
-        if in_event and not ramp_complete and change_prev >= TARGET_KW:
-            ramp_complete = True
+        # 4) Predict and dispatch. Delivery shape of each load this step (learned, shrunk toward 1 when data is thin;
+        #    ages beyond the oldest seen keep the oldest value) and the steps after a response its peak takes.
+        shp, near = {}, {}
+        for d in RULES:
+            w = prior_kw[d]
+            s = [min(2.0, max(-1.0, (shape_num[d][a] + w) / (shape_den[d][a] + w))) for a in range(A_MAX)]
+            shp[d] = (s, oldest_age[d])
+            seen = s[:oldest_age[d] + 1] or [1.0]
+            near[d] = 1 + min(5, next((a for a, v in enumerate(seen) if v >= 0.9 * max(seen)), 0))  # steps to its peak
+        ctl = {}
+        for d in RULES:
+            if RULES[d].CTRL_MODEL_KW is None:
+                continue
+            c = [max(0.0, (ctrl_num[d][a] + CTRL_PRIOR_UNITS * RULES[d].CTRL_MODEL_KW)
+                      / (ctrl_den[d][a] + CTRL_PRIOR_UNITS)) for a in range(A_MAX)]
+            seen = [a for a in range(A_MAX) if ctrl_den[d][a] > 0]
+            if seen:  # ages not measured yet keep the last measured value
+                c = c[:seen[-1] + 1] + [c[seen[-1]]] * (A_MAX - seen[-1] - 1)
+            ctl[d] = c
 
-        # 4) Ramp: dispatch a batch of the best candidates every RAMP_BATCH_SPACING_MIN.
-        if in_event and not ramp_complete:
-            if i >= next_ramp_idx and candidates:
-                for n in pick(candidates, AIM_KW - change_prev - pending_kw, RAMP_BATCH_SIZE, lambda n: unit_kw(n, t)):
-                    start(n, i)
-                next_ramp_idx = i + max(1, round(RAMP_BATCH_SPACING_MIN / T_RES))
+        def state_ctrl(n, k, bon):
+            """State model: learned controlled kW of unit n k steps after its last observed state, with its
+            baseline on (bon) or off then; starts at the element kW for a heating unit's next 2 steps, else 0."""
+            d = device(n)
+            held = state[n] == "active" and i - 1 >= respond_idx.get(n, i)  # last state observed under the level
+            key = (d, (feats[n], held), min(k, H), bon)
+            prior = RULES[d].EXPECTED_KW_PER_UNIT if feats[n][1] and k <= 2 else 0.0
+            return (st_num.get(key, 0.0) + CTRL_PRIOR_UNITS * prior) / (st_den.get(key, 0) + CTRL_PRIOR_UNITS)
 
-        # 5) Hold, below the middle of the band: dispatch just enough of the best candidates to get back to it.
-        elif in_event and change_prev < AIM_KW:
-            shortfall = AIM_KW - change_prev - pending_kw
-            if shortfall > 0:
-                for n in pick(candidates, shortfall, MAX_ADMISSIONS_SAFETY_CAP, lambda n: unit_kw(n, t)):
-                    start(n, i)
+        def expect(n, j, r_idx, e):
+            """Expected change of unit n at step j if it responds at r_idx with expected kW e."""
+            if j < r_idx or j >= len(sim_times):
+                return 0.0
+            d = device(n)
+            if d in ctl:
+                return SIGN * (ctl[d][min(j - r_idx, A_MAX - 1)] - base_kw[n].get(sim_times[j], 0.0))
+            if rules(n).STATE_MODEL:
+                b = base_kw[n].get(sim_times[j], 0.0)
+                return SIGN * (state_ctrl(n, j - (i - 1), b > ON_KW) - b)
+            s, oldest = shp[d]
+            a = j - r_idx
+            a = min(a, oldest) if oldest >= 0 else 0
+            return e * (s[min(a, A_MAX - 1)] if oldest >= 0 else 1.0)
 
-        # 6) Hold, above the ceiling: park active units back down to the middle, last load in DEVICES order first.
-        elif in_event and ALLOW_OVERSHOOT_RELEASE and change_prev > CEILING_KW:
-            order = sorted([n for n in active if rules(n).can_park(units[n], t)],
+        pred_now = None
+        if in_event and candidates:
+            js = [j for j in range(i, min(i + H, len(sim_times))) if sim_times[j] < event_end]
+            # drift loads: bias is the per-step error, so it adds up over the steps ahead
+            pred = {j: change_prev + (max(-BAND_KW, min(BAND_KW, bias * (j - i + 1))) if drift else 0.0)
+                    for j in js}
+            for n in names:
+                model = rules(n).CTRL_MODEL_KW is not None or rules(n).STATE_MODEL
+                if not ever_dispatched[n] or (model and state[n] == "idle"):
+                    continue
+                # state model: from the unit's measured change now; others: from their own prediction for now
+                f0 = unit_delta.get(n, 0.0) if rules(n).STATE_MODEL else expect(n, i - 1, respond_idx[n], exp_kw[n])
+                for j in js:
+                    pred[j] += expect(n, j, respond_idx[n], exp_kw[n]) - f0
+            gap = {j: goal(j) - pred[j] for j in js}
+            room = {j: goal(j) + BAND_KW / 2 - pred[j] for j in js}
+            for n in candidates:
+                if all(g <= 0 for g in gap.values()):
+                    break
+                r_idx = i + response_steps(n, i)
+                e = raw_kw(n, t)
+                c = {j: expect(n, j, r_idx, e) for j in js}
+                # state-model loads: credit only the step it first responds (the nearest one this step can still
+                # set); later holes are filled by later steps, which see more of what held units really do
+                last_near = r_idx if rules(n).STATE_MODEL else r_idx + near[device(n)]
+                benefit = sum(min(c[j], max(gap[j], 0.0)) for j in js if j <= last_near and c[j] > 0)
+                if benefit <= 0:
+                    continue
+                # state-model loads: while ramping, no band above the ramp line (whole elements would run ahead of it)
+                tight = {j: BAND_KW / 2 if rules(n).STATE_MODEL and goal(j) < TARGET_KW else 0.0 for j in js}
+                harm = sum(max(0.0, c[j] - max(room[j] - tight[j], 0.0)) for j in js if c[j] > 0)
+                if harm > benefit or (rules(n).STATE_MODEL and harm >= benefit):
+                    continue
+                start(n, i)
+                for j in js:
+                    gap[j] -= c[j]
+                    room[j] -= c[j]
+            if drift and i in gap:
+                pred_now = goal(i) - gap[i]  # predicted change after this step
+
+        # 5) Hold, above the ceiling: park active units back down to the middle, last load in DEVICES order first.
+        if in_event and ALLOW_OVERSHOOT_RELEASE and change_prev > CEILING_KW:
+            park_kw = {n: rules(n).park_kw(units[n], unit_delta.get(n, 0.0)) for n in active
+                       if state[n] == "active" and rules(n).can_park(units[n], t)}
+            order = sorted([n for n in park_kw if park_kw[n] is not None],
                            key=lambda n: (-RANK[device(n)], rules(n).overshoot_priority(units[n], t)))
-            for n in pick(order, change_prev - AIM_KW, len(order), lambda n: exp_kw[n]):
+            for n in pick(order, change_prev - AIM_KW, len(order), lambda n: park_kw[n]):
                 end(n, "parked", t, "overshoot")
 
-        # 7) Step every home forward one timestep with the command for each unit's current state.
+        # 6) Step every home forward one timestep with the command for each unit's current state.
         step_states = {}
         for n in names:
             if state[n] in ("active", "parked") and n in release_idx and i >= release_idx[n]:
@@ -1101,18 +1282,54 @@ def run_dispatch(homes, base_kw):
         for h in homes:
             h["dwelling"].update(control_signal=home_control(h, step_states, t))
 
-        # 8) Fleet change after this step, over every unit dispatched so far, in total and per load.
+        # 7) Fleet change after this step, over every unit dispatched so far, in total and per load; each unit's
+        #    change also teaches its load's delivery shape (or forecast ratio).
         row = {"Time": t}
         total = 0.0
         for d in RULES:
             dispatched = [n for n in names if ever_dispatched[n] and device(n) == d]
-            change_d = SIGN * sum(units[n]["dev"].electric_kw - base_kw[n].get(t, 0.0) for n in dispatched)
+            change_d = 0.0
+            for n in dispatched:
+                b = base_kw[n].get(t, 0.0)
+                dn = SIGN * (units[n]["dev"].electric_kw - b)
+                unit_delta[n] = dn
+                change_d += dn
+                if i < respond_idx[n]:
+                    continue
+                if RULES[d].STATE_MODEL:
+                    if state[n] == "active":
+                        p, bon = units[n]["dev"].electric_kw, b > ON_KW
+                        for i0, key in hist.get(n, []):
+                            if 1 <= i - i0 <= H:
+                                kk = (d, key, i - i0, bon)
+                                st_num[kk] = st_num.get(kk, 0.0) + p
+                                st_den[kk] = st_den.get(kk, 0) + 1
+                elif RULES[d].CTRL_MODEL_KW is not None:
+                    a = i - respond_idx[n]
+                    if state[n] != "idle" and a < A_MAX:
+                        ctrl_num[d][a] += units[n]["dev"].electric_kw
+                        ctrl_den[d][a] += 1
+                else:
+                    a = i - respond_idx[n]
+                    if a < A_MAX:
+                        shape_num[d][a] += dn
+                        shape_den[d][a] += exp_kw[n]
+                        oldest_age[d] = max(oldest_age[d], a)
             row[f"Change_{d}_kW"] = change_d
             row[f"Active_{d}"] = sum(1 for n in names if device(n) == d and state[n] == "active")
             row[f"Parked_{d}"] = sum(1 for n in names if device(n) == d and state[n] == "parked")
             row[f"Dispatched_{d}"] = len(dispatched)
             total += change_d
         row["Change_kW"] = total
+        if pred_now is not None:
+            bias = max(-BAND_KW, min(BAND_KW, bias + 0.3 * (total - pred_now)))
+        for n in feats:
+            feats[n] = rules(n).state_key(units[n])  # learned apart under the baseline and under the level (held)
+            if n in hist:
+                if state[n] == "active":
+                    hist[n] = [r for r in hist[n] if i - r[0] < H] + [(i, (feats[n], i >= respond_idx[n]))]
+                else:
+                    del hist[n]
         row["Candidates_Available"] = len(candidates)
         log_rows.append(row)
         change_prev = total
