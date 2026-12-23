@@ -579,6 +579,12 @@ class HVAC(Load):
     def overshoot_priority(self, u, t):
         return self.indoor_temp(u) if self.COOLING else -self.indoor_temp(u)  # coolest (AC) / warmest (heat) first
 
+    def park_kw(self, u, delta):
+        """Drop in the fleet change if this active unit is parked now: it stops, so the change falls by its whole
+        power now, not just its change over the baseline (which keeps running)."""
+        p = u["dev"].electric_kw
+        return p if p > ON_KW else None
+
 
 class Dryer(Load):
     """DEC (LOAD only): a running dryer's element is on continuously (DRYER_LOAD_KW); every LOAD minute moves the
