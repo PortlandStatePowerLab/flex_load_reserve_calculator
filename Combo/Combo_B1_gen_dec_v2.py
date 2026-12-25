@@ -350,9 +350,8 @@ class Load:
 class WaterHeater(Load):
     """ERWH, DEC: LOAD/ALU = setpoint with a narrow deadband; the unit stays on it to the end of the event (parked
     at the baseline setpoint only on overshoot)."""
-    BASELINE_LOOKAHEAD_MIN = 60    # skip units whose baseline turns on before the event ends (at most this many
-    LOOKAHEAD_TO_EVENT_END = True  # minutes ahead): a topped-up tank stays off when its baseline heats after a
-                                   # draw, so it would drop below its baseline during the event
+    AHEAD_MIN = 60  # a topped-up tank stays off when its baseline heats after a draw, so it drops below its baseline:
+                    # units whose baseline heats later in the event (judged over the next 60 min) go first
     STATE_MODEL = True  # each unit predicted from its own tank state (see state_key and run_dispatch): when its
                         # top-up ends, and how it compares with its baseline after that
     DRIFT_CORRECTION = True  # the dispatcher corrects its prediction by its running one-step error
@@ -425,7 +424,11 @@ class WaterHeater(Load):
         return not self.running(u) and self.will_turn_on(u)
 
     def priority(self, u, t):
-        return self.coldest_temp(u)  # coldest first
+        """Baseline heating latest before the event ends first (none before then = latest), then coldest."""
+        left = max(1, round((event_end - t).total_seconds() / 60 / T_RES))
+        ahead = (u.get("base_ahead") or [])[:left]
+        off_steps = next((k for k, p in enumerate(ahead) if p > ON_KW), len(ahead))
+        return -off_steps, self.coldest_temp(u)
 
     def overshoot_priority(self, u, t):
         return -self.coldest_temp(u)  # hottest LOAD units are parked first
